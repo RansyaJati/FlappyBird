@@ -1,230 +1,297 @@
 package com.daniel.flappybird
 
 import android.content.Context
+import android.content.SharedPreferences
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.LinearGradient
 import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.RectF
+import android.graphics.Shader
+import android.graphics.Typeface
 import android.view.Choreographer
 import android.view.MotionEvent
 import android.view.SurfaceHolder
 import android.view.SurfaceView
+import kotlin.random.Random
+
+enum class GameState { READY, PLAYING, GAME_OVER }
 
 class GameView(context: Context) : SurfaceView(context),
     SurfaceHolder.Callback, Choreographer.FrameCallback {
 
-    // --- Konstanta game ---
-    private val GRAVITY      = 2000f   // px/s²
-    private val JUMP         = -750f   // px/s
-    private val PIPE_SPEED   = 350f    // px/s
-    private val PIPE_GAP     = 420f    // jarak antar pipa atas & bawah
-    private val PIPE_INTERVAL= 500f    // jarak antar pasangan pipa (px)
-    private val PIPE_WIDTH   = 120f
+    private val prefs: SharedPreferences = context.getSharedPreferences("FlappyBirdPrefs", Context.MODE_PRIVATE)
+    private val soundManager = SoundManager()
+    private val choreographer = Choreographer.getInstance()
 
-    // --- State ---
-    private enum class State { READY, PLAYING, DEAD }
-    private var state = State.READY
-    private var score = 0
-    private var best  = context.getSharedPreferences("fb", Context.MODE_PRIVATE)
-                            .getInt("best", 0)
-    private val prefs = context.getSharedPreferences("fb", Context.MODE_PRIVATE)
+    @Volatile private var isPlaying = false
+    private var lastFrameNs = 0L
 
-    // --- Burung ---
-    private var bx = 0f; private var by = 0f
-    private var bv = 0f                     // velocity vertikal
-    private val br = 28f                    // radius
+    private var screenWidth  = 1f
+    private var screenHeight = 1f
+    private var groundHeight = 1f
 
-    // --- Pipa (maks 4 pasang di layar) ---
-    private val pipeX    = FloatArray(4)
-    private val pipeTopH = FloatArray(4)    // tinggi pipa atas
-    private var pipeHead = 0                // indeks pipa paling kanan berikutnya
+    private var bird: Bird? = null
+    private val pipes = mutableListOf<Pipe>()
 
-    // --- Waktu ---
-    private var lastNs = 0L
-    @Volatile private var running = false
+    private var gameState    = GameState.READY
+    private var score        = 0
+    private var bestScore    = prefs.getInt("best_score", 0)
+    private var frameCount   = 0f
+    private var flashAlpha   = 0
+    private var gameOverTime = 0L
 
-    // --- Paint (dibuat sekali) ---
-    private val bgPaint   = Paint().apply { color = Color.rgb(78, 192, 202) }
-    private val groundPaint= Paint().apply { color = Color.rgb(115, 191, 46) }
-    private val pipePaint = Paint().apply { color = Color.rgb(100, 180, 40) }
-    private val pipeDarkPaint= Paint().apply { color = Color.rgb(70, 140, 20) }
-    private val birdPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(255, 220, 50) }
-    private val birdEye   = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.BLACK }
-    private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.WHITE; textAlign = Paint.Align.CENTER
-        textSize = 80f; isFakeBoldText = true
-    }
-    private val subPaint  = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.WHITE; textAlign = Paint.Align.CENTER
-        textSize = 36f; isFakeBoldText = true
-    }
+    private var groundOffset  = 0f
+    private val pipeSpeed     = 420f
+    private val pipeSpawnDist = 480f
+    private var nextPipeX     = 0f
 
-    private var W = 0f; private var H = 0f
-    private val GROUND = 100f   // tinggi tanah (px)
+    // ---- Paints ----
+    private val skyPaint         = Paint()
+    private val groundPaint      = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(222, 216, 149) }
+    private val grassPaint       = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(115, 191, 46) }
+    private val grassStripePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(156, 222, 85) }
+    private val grassDivPaint    = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(85,148,30); strokeWidth=4f }
+    private val cloudPaint       = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(160,255,255,255) }
+    private val bushPaint        = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(80,115,191,46) }
+    private val scoreTextPaint   = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.WHITE; typeface = Typeface.DEFAULT_BOLD; textAlign = Paint.Align.CENTER }
+    private val scoreShadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.BLACK; typeface = Typeface.DEFAULT_BOLD; textAlign = Paint.Align.CENTER
+        style = Paint.Style.STROKE; strokeWidth = 10f }
+    private val titlePaint       = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.WHITE; typeface = Typeface.DEFAULT_BOLD; textAlign = Paint.Align.CENTER }
+    private val subPaint         = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.WHITE; typeface = Typeface.DEFAULT_BOLD; textAlign = Paint.Align.CENTER }
+    private val cardPaint        = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(230,225,175) }
+    private val cardBorderPaint  = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.rgb(80,60,30); style = Paint.Style.STROKE; strokeWidth = 6f }
+    private val btnPaint         = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(235,110,45) }
+    private val btnTextPaint     = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.WHITE; typeface = Typeface.DEFAULT_BOLD; textAlign = Paint.Align.CENTER }
+    private val labelPaint       = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.rgb(200,100,30); typeface = Typeface.DEFAULT_BOLD; textAlign = Paint.Align.LEFT }
+    private val numPaint         = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.rgb(60,40,20); typeface = Typeface.DEFAULT_BOLD; textAlign = Paint.Align.RIGHT }
+    private val dividerPaint     = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(60,0,0,0); strokeWidth=3f }
+    private val medalPaint       = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val medalBorder      = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.rgb(100,70,20); style = Paint.Style.STROKE; strokeWidth = 4f }
+
+    private val cardRect       = RectF()
+    private val btnRect        = RectF()
+    private val stripePath     = Path()
+    private var restartBtnRect = RectF()
 
     init { holder.addCallback(this); isFocusable = true }
 
-    // =========================================================
-    // Surface
-    // =========================================================
     override fun surfaceCreated(holder: SurfaceHolder) {
-        W = width.toFloat(); H = height.toFloat()
-        reset()
-        running = true
-        lastNs  = System.nanoTime()
-        Choreographer.getInstance().postFrameCallback(this)
+        screenWidth  = width.toFloat()
+        screenHeight = height.toFloat()
+        groundHeight = screenHeight * 0.16f
+        nextPipeX    = screenWidth + 200f
+        setupSky()
+        resetGame(fullReset = true)
+        resume()
     }
+
     override fun surfaceChanged(h: SurfaceHolder, f: Int, w: Int, hh: Int) {
-        W = w.toFloat(); H = hh.toFloat()
+        screenWidth = w.toFloat(); screenHeight = hh.toFloat()
+        groundHeight = screenHeight * 0.16f; setupSky()
     }
-    override fun surfaceDestroyed(holder: SurfaceHolder) { running = false }
 
-    fun pause()  { running = false; Choreographer.getInstance().removeFrameCallback(this) }
+    override fun surfaceDestroyed(holder: SurfaceHolder) { pause() }
+
+    private fun setupSky() {
+        skyPaint.shader = LinearGradient(0f, 0f, 0f, screenHeight - groundHeight,
+            Color.rgb(78,192,202), Color.rgb(180,230,240), Shader.TileMode.CLAMP)
+    }
+
     fun resume() {
-        if (!running) {
-            running = true; lastNs = System.nanoTime()
-            Choreographer.getInstance().postFrameCallback(this)
+        if (!isPlaying) {
+            isPlaying = true; lastFrameNs = System.nanoTime()
+            choreographer.postFrameCallback(this)
         }
     }
 
-    // =========================================================
-    // Reset
-    // =========================================================
-    private fun reset() {
-        bx = W * 0.25f; by = H * 0.45f; bv = 0f
-        score = 0
-        // Inisialisasi pipa di luar layar kanan
-        for (i in 0..3) {
-            pipeX[i]    = W + PIPE_WIDTH + i * PIPE_INTERVAL
-            pipeTopH[i] = randomTopH()
-        }
-        pipeHead = 0
-    }
+    fun pause() { isPlaying = false; choreographer.removeFrameCallback(this) }
 
-    private fun randomTopH(): Float {
-        val min = H * 0.15f
-        val max = H - GROUND - PIPE_GAP - H * 0.15f
-        return min + Math.random().toFloat() * (max - min)
-    }
-
-    // =========================================================
-    // Frame loop (Choreographer — VSync)
-    // =========================================================
     override fun doFrame(frameTimeNanos: Long) {
-        if (!running) return
-        val dt = ((frameTimeNanos - lastNs) / 1e9f).coerceIn(0f, 0.05f)
-        lastNs = frameTimeNanos
-        update(dt)
-        draw()
-        Choreographer.getInstance().postFrameCallback(this)
+        if (!isPlaying) return
+        val dt = ((frameTimeNanos - lastFrameNs) / 1_000_000_000f).coerceIn(0f, 0.05f)
+        lastFrameNs = frameTimeNanos
+        update(dt); drawFrame()
+        choreographer.postFrameCallback(this)
     }
 
-    // =========================================================
-    // Update
-    // =========================================================
+    private fun resetGame(fullReset: Boolean = false) {
+        val bx = screenWidth * 0.28f; val by = (screenHeight - groundHeight) * 0.5f
+        val br = (screenWidth * 0.05f).coerceIn(24f, 36f)
+        if (bird == null) bird = Bird(bx, by, br)
+        else { bird!!.x = bx; bird!!.y = by; bird!!.velocity = 0f; bird!!.rotation = 0f }
+        pipes.clear(); nextPipeX = screenWidth + 200f
+        score = 0; flashAlpha = 0; frameCount = 0f
+        if (fullReset) gameState = GameState.READY
+    }
+
     private fun update(dt: Float) {
-        if (state != State.PLAYING) return
-
-        // Burung
-        bv += GRAVITY * dt
-        by += bv * dt
-
-        // Mati: kena tanah atau langit-langit
-        if (by + br >= H - GROUND || by - br <= 0f) { die(); return }
-
-        // Pipa
-        for (i in 0..3) {
-            pipeX[i] -= PIPE_SPEED * dt
-
-            // Recycling pipa yang sudah keluar kiri layar
-            if (pipeX[i] + PIPE_WIDTH < 0f) {
-                // Taruh di belakang pipa yang paling kanan
-                val maxX = pipeX.max()
-                pipeX[i]    = maxX + PIPE_INTERVAL
-                pipeTopH[i] = randomTopH()
-            }
-
-            // Tabrakan
-            val px1 = pipeX[i]; val px2 = px1 + PIPE_WIDTH
-            val topH= pipeTopH[i]; val botY = topH + PIPE_GAP
-            if (bx + br > px1 && bx - br < px2) {
-                if (by - br < topH || by + br > botY) { die(); return }
-            }
-
-            // Skor: burung melewati pipa
-            if (!pipePassed[i] && bx - br > px2) {
-                pipePassed[i] = true
-                score++
-                if (score > best) { best = score; prefs.edit().putInt("best", best).apply() }
-            }
+        frameCount += 1f
+        val b = bird ?: return
+        when (gameState) {
+            GameState.READY -> { b.hoverUpdate(frameCount); groundOffset = (groundOffset + pipeSpeed * dt) % 40f }
+            GameState.PLAYING -> { b.update(dt); groundOffset = (groundOffset + pipeSpeed * dt) % 40f; updatePipes(dt); checkCollisions() }
+            GameState.GAME_OVER -> { if (b.y + b.radius < screenHeight - groundHeight) b.updateDead(dt) }
         }
+        if (flashAlpha > 0) flashAlpha = (flashAlpha - 20).coerceAtLeast(0)
     }
 
-    private val pipePassed = BooleanArray(4)
+    private fun updatePipes(dt: Float) {
+        val b = bird ?: return
+        val pipeW = screenWidth * 0.16f; val gap = screenHeight * 0.24f
+        val move  = pipeSpeed * dt
 
-    private fun die() {
-        state = State.DEAD
+        if (nextPipeX <= screenWidth + pipeW) {
+            val minH = 120f; val maxH = (screenHeight - groundHeight) - gap - minH
+            pipes.add(Pipe(nextPipeX, minH + Random.nextFloat() * (maxH - minH), gap, screenHeight - groundHeight, pipeW))
+            nextPipeX += pipeSpawnDist
+        }
+
+        val it = pipes.iterator()
+        while (it.hasNext()) {
+            val pipe = it.next()
+            pipe.update(move)
+            if (!pipe.passed && pipe.x + pipe.width < b.x) {
+                pipe.passed = true; score++; soundManager.playPoint()
+                if (score > bestScore) { bestScore = score; prefs.edit().putInt("best_score", bestScore).apply() }
+            }
+            if (pipe.x + pipe.width < -60f) it.remove()
+        }
+        nextPipeX -= move
+        if (nextPipeX < screenWidth + pipeW) nextPipeX = screenWidth + pipeW + pipeSpawnDist
     }
 
-    // =========================================================
-    // Draw
-    // =========================================================
-    private fun draw() {
+    private fun checkCollisions() {
+        val b = bird ?: return
+        if (b.y - b.radius <= 0f) { b.y = b.radius; b.velocity = 0f }
+        if (b.y + b.radius >= screenHeight - groundHeight) { triggerGameOver(); return }
+        for (pipe in pipes) if (pipe.collidesWith(b.x, b.y, b.radius)) { triggerGameOver(); return }
+    }
+
+    private fun triggerGameOver() {
+        gameState = GameState.GAME_OVER; gameOverTime = System.currentTimeMillis()
+        flashAlpha = 220; soundManager.playHit(); soundManager.playDie()
+    }
+
+    private fun drawFrame() {
+        if (!holder.surface.isValid) return
         val canvas: Canvas = holder.lockCanvas() ?: return
         try {
-            // Background
-            canvas.drawColor(Color.rgb(78, 192, 202))
-
-            // Pipa
-            for (i in 0..3) {
-                val px = pipeX[i]; val th = pipeTopH[i]; val by2 = th + PIPE_GAP
-                // pipa atas
-                canvas.drawRect(px, 0f, px + PIPE_WIDTH, th, pipePaint)
-                canvas.drawRect(px - 8f, th - 40f, px + PIPE_WIDTH + 8f, th, pipeDarkPaint)
-                // pipa bawah
-                canvas.drawRect(px, by2, px + PIPE_WIDTH, H - GROUND, pipePaint)
-                canvas.drawRect(px - 8f, by2, px + PIPE_WIDTH + 8f, by2 + 40f, pipeDarkPaint)
+            canvas.drawRect(0f, 0f, screenWidth, screenHeight - groundHeight, skyPaint)
+            drawScenery(canvas)
+            for (pipe in pipes) pipe.draw(canvas)
+            drawGround(canvas)
+            bird?.draw(canvas)
+            when (gameState) {
+                GameState.READY     -> drawReadyUI(canvas)
+                GameState.PLAYING   -> drawScoreUI(canvas)
+                GameState.GAME_OVER -> drawGameOverUI(canvas)
             }
-
-            // Tanah
-            canvas.drawRect(0f, H - GROUND, W, H, groundPaint)
-
-            // Burung (lingkaran sederhana)
-            canvas.drawCircle(bx, by, br, birdPaint)
-            canvas.drawCircle(bx + br * 0.4f, by - br * 0.2f, br * 0.22f, birdEye)
-
-            // UI
-            when (state) {
-                State.READY -> {
-                    canvas.drawText("FLAPPY BIRD", W / 2f, H * 0.3f, textPaint)
-                    canvas.drawText("Tap to start", W / 2f, H * 0.3f + 60f, subPaint)
-                    canvas.drawText("Best: $best", W / 2f, H * 0.3f + 110f, subPaint)
-                }
-                State.PLAYING -> {
-                    canvas.drawText("$score", W / 2f, 130f, textPaint)
-                }
-                State.DEAD -> {
-                    canvas.drawText("$score", W / 2f, H * 0.35f, textPaint)
-                    subPaint.textSize = 44f
-                    canvas.drawText("GAME OVER", W / 2f, H * 0.35f - 90f, subPaint)
-                    subPaint.textSize = 36f
-                    canvas.drawText("Best: $best", W / 2f, H * 0.35f + 60f, subPaint)
-                    canvas.drawText("Tap to retry", W / 2f, H * 0.35f + 110f, subPaint)
-                }
-            }
-        } finally {
-            holder.unlockCanvasAndPost(canvas)
-        }
+            if (flashAlpha > 0) canvas.drawColor(Color.argb(flashAlpha, 255, 255, 255))
+        } finally { holder.unlockCanvasAndPost(canvas) }
     }
 
-    // =========================================================
-    // Touch
-    // =========================================================
+    private fun drawScenery(canvas: Canvas) {
+        val gy = screenHeight - groundHeight; val br = screenWidth * 0.15f; var bx = 0f
+        while (bx < screenWidth + br) { canvas.drawCircle(bx, gy, br, bushPaint); bx += br * 1.5f }
+        drawCloud(canvas, screenWidth * 0.2f, gy * 0.25f, 60f)
+        drawCloud(canvas, screenWidth * 0.75f, gy * 0.45f, 80f)
+        drawCloud(canvas, screenWidth * 0.5f, gy * 0.70f, 50f)
+    }
+
+    private fun drawCloud(canvas: Canvas, x: Float, y: Float, s: Float) {
+        canvas.drawCircle(x, y, s*0.5f, cloudPaint)
+        canvas.drawCircle(x+s*0.35f, y-s*0.15f, s*0.6f, cloudPaint)
+        canvas.drawCircle(x+s*0.7f, y, s*0.45f, cloudPaint)
+    }
+
+    private fun drawGround(canvas: Canvas) {
+        val top = screenHeight - groundHeight; val gh = 24f
+        canvas.drawRect(0f, top, screenWidth, screenHeight, groundPaint)
+        canvas.drawRect(0f, top, screenWidth, top + gh, grassPaint)
+        val sw = 20f; var sx = -groundOffset
+        while (sx < screenWidth + sw * 2) {
+            stripePath.rewind()
+            stripePath.moveTo(sx, top); stripePath.lineTo(sx+sw*0.7f, top)
+            stripePath.lineTo(sx, top+gh); stripePath.lineTo(sx-sw*0.7f, top+gh)
+            stripePath.close(); canvas.drawPath(stripePath, grassStripePaint)
+            sx += sw * 1.8f
+        }
+        canvas.drawLine(0f, top+gh, screenWidth, top+gh, grassDivPaint)
+    }
+
+    private fun drawScoreUI(canvas: Canvas) {
+        val cx = screenWidth * 0.5f; val y = screenHeight * 0.12f; val ts = screenWidth * 0.16f
+        scoreTextPaint.textSize = ts; scoreShadowPaint.textSize = ts
+        canvas.drawText("$score", cx, y, scoreShadowPaint)
+        canvas.drawText("$score", cx, y, scoreTextPaint)
+    }
+
+    private fun drawReadyUI(canvas: Canvas) {
+        val cx = screenWidth * 0.5f; val ty = screenHeight * 0.22f
+        titlePaint.textSize = screenWidth * 0.09f; subPaint.textSize = screenWidth * 0.05f
+        canvas.drawText("FLAPPY BIRD", cx, ty, titlePaint)
+        canvas.drawText("TAP TO FLAP & START", cx, ty+70f, subPaint)
+        canvas.drawText("Best: $bestScore", cx, ty+130f, subPaint)
+    }
+
+    private fun drawGameOverUI(canvas: Canvas) {
+        val cx = screenWidth*0.5f; val cy = screenHeight*0.42f
+        val cw = screenWidth*0.82f; val ch = screenHeight*0.32f
+        cardRect.set(cx-cw/2f, cy-ch/2f, cx+cw/2f, cy+ch/2f)
+        titlePaint.textSize = screenWidth*0.11f
+        canvas.drawText("GAME OVER", cx, cardRect.top-35f, titlePaint)
+        canvas.drawRoundRect(cardRect, 24f, 24f, cardPaint)
+        canvas.drawRoundRect(cardRect, 24f, 24f, cardBorderPaint)
+        val lx = cardRect.left+45f; val rx = cardRect.right-45f
+        labelPaint.textSize = 34f; numPaint.textSize = 50f
+        canvas.drawText("SCORE", lx, cardRect.top+80f, labelPaint)
+        canvas.drawText("$score", rx, cardRect.top+85f, numPaint)
+        canvas.drawLine(lx, cardRect.top+115f, rx, cardRect.top+115f, dividerPaint)
+        canvas.drawText("BEST", lx, cardRect.top+175f, labelPaint)
+        canvas.drawText("$bestScore", rx, cardRect.top+180f, numPaint)
+        drawMedal(canvas, cardRect.left+100f, cardRect.top+125f)
+        val bw = cw*0.65f; val bt = cardRect.bottom+40f
+        btnRect.set(cx-bw/2f, bt, cx+bw/2f, bt+80f); restartBtnRect.set(btnRect)
+        btnTextPaint.textSize = screenWidth*0.075f
+        canvas.drawRoundRect(btnRect, 16f, 16f, btnPaint)
+        canvas.drawRoundRect(btnRect, 16f, 16f, cardBorderPaint)
+        canvas.drawText("PLAY AGAIN", cx, bt+54f, btnTextPaint)
+    }
+
+    private fun drawMedal(canvas: Canvas, cx: Float, cy: Float) {
+        medalPaint.color = when {
+            score >= 30 -> Color.rgb(229,228,226)
+            score >= 20 -> Color.rgb(255,215,0)
+            score >= 10 -> Color.rgb(192,192,192)
+            score >= 5  -> Color.rgb(205,127,50)
+            else        -> return
+        }
+        canvas.drawCircle(cx, cy, 34f, medalPaint)
+        canvas.drawCircle(cx, cy, 34f, medalBorder)
+        canvas.drawCircle(cx, cy, 24f, medalBorder)
+    }
+
     override fun onTouchEvent(e: MotionEvent): Boolean {
         if (e.action == MotionEvent.ACTION_DOWN) {
-            when (state) {
-                State.READY -> { state = State.PLAYING; bv = JUMP }
-                State.PLAYING -> { bv = JUMP }
-                State.DEAD -> { reset(); state = State.READY }
+            when (gameState) {
+                GameState.READY -> { gameState = GameState.PLAYING; bird?.jump(); soundManager.playFlap() }
+                GameState.PLAYING -> { bird?.jump(); soundManager.playFlap() }
+                GameState.GAME_OVER -> {
+                    if (System.currentTimeMillis() - gameOverTime > 500) {
+                        resetGame(fullReset = false); gameState = GameState.READY
+                    }
+                }
             }
         }
         return true
