@@ -1,0 +1,15 @@
+body {
+    margin: 0;
+    background: #70c5ce;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    height: 100vh;
+    font-family: Arial, Helvetica, sans-serif;
+}
+
+canvas {
+    background: #70c5ce;
+    border: 2px solid #000;
+    display: block;
+}

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="black">#FF000000</color>
+    <color name="white">#FFFFFFFF</color>
+    <color name="sky_blue">#4EC0CA</color>
+    <color name="pipe_green">#73BF2E</color>
+    <color name="ground_sand">#DED895</color>
+    <color name="bird_yellow">#F7B627</color>
+</resources>
