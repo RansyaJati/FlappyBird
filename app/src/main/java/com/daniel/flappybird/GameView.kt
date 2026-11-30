@@ -4,11 +4,9 @@ import android.content.Context
 import android.content.SharedPreferences
 import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
-import android.graphics.Shader
 import android.graphics.Typeface
 import android.view.Choreographer
 import android.view.MotionEvent
@@ -18,11 +16,51 @@ import kotlin.random.Random
 
 enum class GameState { READY, HOW_TO_PLAY, PLAYING, GAME_OVER }
 
+// =========================================================
+// String resources untuk 2 bahasa
+// =========================================================
+private object Lang {
+    var isIndonesian = false
+
+    val appTitle      get() = "FLAPPY BIRD"
+    val tapToStart    get() = if (isIndonesian) "KETUK UNTUK MULAI" else "TAP TO START"
+    val best          get() = if (isIndonesian) "Terbaik" else "Best"
+    val howToPlay     get() = if (isIndonesian) "❓ Cara Bermain" else "❓ How to Play"
+    val langBtn       get() = if (isIndonesian) "🌐 English" else "🌐 Indonesia"
+    val htpTitle      get() = if (isIndonesian) "CARA BERMAIN" else "HOW TO PLAY"
+    val letsPlay      get() = if (isIndonesian) "MAINKAN!" else "LET'S PLAY!"
+    val gameOver      get() = if (isIndonesian) "GAME OVER" else "GAME OVER"
+    val score         get() = if (isIndonesian) "SKOR" else "SCORE"
+    val bestLabel     get() = if (isIndonesian) "TERBAIK" else "BEST"
+    val playAgain     get() = if (isIndonesian) "MAIN LAGI" else "PLAY AGAIN"
+
+    // How to Play items: Pair(baris1, baris2)
+    val htp1 get() = if (isIndonesian)
+        Pair("Ketuk layar untuk", "membuat burung mengepak")
+    else
+        Pair("Tap the screen to", "make the bird flap")
+
+    val htp2 get() = if (isIndonesian)
+        Pair("Hindari pipa hijau", "jangan sampai tabrakan!")
+    else
+        Pair("Avoid the green", "pipes — don't crash!")
+
+    val htp3 get() = if (isIndonesian)
+        Pair("Lewati pipa untuk", "mendapatkan poin")
+    else
+        Pair("Pass through pipes", "to earn points")
+
+    val htp4 get() = if (isIndonesian)
+        Pair("Skor 5+ untuk", "mendapat medali!")
+    else
+        Pair("Score 5+ to earn", "Bronze, Silver, Gold!")
+}
+
 class GameView(context: Context) : SurfaceView(context),
     SurfaceHolder.Callback, Choreographer.FrameCallback {
 
     private val prefs: SharedPreferences = context.getSharedPreferences("FlappyBirdPrefs", Context.MODE_PRIVATE)
-    private val soundManager = SoundManager()
+    private val soundManager  = SoundManager()
     private val choreographer = Choreographer.getInstance()
 
     @Volatile private var isPlaying = false
@@ -47,8 +85,12 @@ class GameView(context: Context) : SurfaceView(context),
     private val pipeSpawnDist = 480f
     private var nextPipeX     = 0f
 
-    // ---- Paints ----
-    private val skyPaint         = Paint()
+    // =========================================================
+    // Paints — dibuat sekali
+    // =========================================================
+    private val skyPaint         = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.rgb(112, 197, 206)   // flat sky — no gradient banding
+    }
     private val groundPaint      = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(222, 216, 149) }
     private val grassPaint       = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(115, 191, 46) }
     private val grassStripePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(156, 222, 85) }
@@ -79,28 +121,44 @@ class GameView(context: Context) : SurfaceView(context),
     private val medalBorder      = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.rgb(100,70,20); style = Paint.Style.STROKE; strokeWidth = 4f }
 
-    // How to Play paints
-    private val overlayPaint     = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(180, 0, 0, 0) }
-    private val htpCardPaint     = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(255, 248, 220) }
-    private val htpTitlePaint    = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.rgb(235, 110, 45); typeface = Typeface.DEFAULT_BOLD; textAlign = Paint.Align.CENTER }
-    private val htpTextPaint     = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.rgb(60, 40, 20); typeface = Typeface.DEFAULT_BOLD; textAlign = Paint.Align.LEFT }
-    private val htpIconPaint     = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(235, 110, 45) }
-    private val htpGreenPaint    = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(100, 180, 40) }
-    private val htpBtnPaint      = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(80, 170, 60) }
+    // HTP paints
+    private val overlayPaint  = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(180,0,0,0) }
+    private val htpCardPaint  = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(255,248,220) }
+    private val htpTitlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.rgb(235,110,45); typeface = Typeface.DEFAULT_BOLD; textAlign = Paint.Align.CENTER }
+    private val htpTextPaint  = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.rgb(60,40,20); typeface = Typeface.DEFAULT_BOLD; textAlign = Paint.Align.LEFT }
+    private val htpIconPaint  = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(235,110,45) }
+    private val htpGreenPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(100,180,40) }
+    private val htpBtnPaint   = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(80,170,60) }
+
+    // Language button paint
+    private val langBtnPaint  = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(200,50,100,180) }
+
+    // Reusable geometry
+    private val cardRect         = RectF()
+    private val btnRect          = RectF()
     private val htpCardRect      = RectF()
     private val htpBtnRect       = RectF()
+    private val stripePath       = Path()
+    private var restartBtnRect   = RectF()
     private var howToPlayBtnRect = RectF()
     private var htpStartBtnRect  = RectF()
+    private var langBtnRect      = RectF()  // tombol ganti bahasa
 
-    private val cardRect       = RectF()
-    private val btnRect        = RectF()
-    private val stripePath     = Path()
-    private var restartBtnRect = RectF()
+    // Paint khusus untuk ikon +1 di HTP (dibuat sekali)
+    private val htpIconTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.WHITE; textAlign = Paint.Align.CENTER; isFakeBoldText = true }
 
-    init { holder.addCallback(this); isFocusable = true }
+    init {
+        Lang.isIndonesian = prefs.getBoolean("lang_id", false)
+        holder.addCallback(this)
+        isFocusable = true
+    }
 
+    // =========================================================
+    // Surface Lifecycle
+    // =========================================================
     override fun surfaceCreated(holder: SurfaceHolder) {
         screenWidth  = width.toFloat()
         screenHeight = height.toFloat()
@@ -119,8 +177,8 @@ class GameView(context: Context) : SurfaceView(context),
     override fun surfaceDestroyed(holder: SurfaceHolder) { pause() }
 
     private fun setupSky() {
-        skyPaint.shader = LinearGradient(0f, 0f, 0f, screenHeight - groundHeight,
-            Color.rgb(78,192,202), Color.rgb(180,230,240), Shader.TileMode.CLAMP)
+        // Flat color (cepat & tanpa banding). Tidak perlu shader.
+        skyPaint.shader = null
     }
 
     fun resume() {
@@ -132,6 +190,9 @@ class GameView(context: Context) : SurfaceView(context),
 
     fun pause() { isPlaying = false; choreographer.removeFrameCallback(this) }
 
+    // =========================================================
+    // Frame loop
+    // =========================================================
     override fun doFrame(frameTimeNanos: Long) {
         if (!isPlaying) return
         val dt = ((frameTimeNanos - lastFrameNs) / 1_000_000_000f).coerceIn(0f, 0.05f)
@@ -140,6 +201,9 @@ class GameView(context: Context) : SurfaceView(context),
         choreographer.postFrameCallback(this)
     }
 
+    // =========================================================
+    // Reset
+    // =========================================================
     private fun resetGame(fullReset: Boolean = false) {
         val bx = screenWidth * 0.28f; val by = (screenHeight - groundHeight) * 0.5f
         val br = (screenWidth * 0.05f).coerceIn(24f, 36f)
@@ -150,6 +214,9 @@ class GameView(context: Context) : SurfaceView(context),
         if (fullReset) gameState = GameState.READY
     }
 
+    // =========================================================
+    // Update
+    // =========================================================
     private fun update(dt: Float) {
         frameCount += 1f
         val b = bird ?: return
@@ -158,8 +225,14 @@ class GameView(context: Context) : SurfaceView(context),
                 b.hoverUpdate(frameCount)
                 groundOffset = (groundOffset + pipeSpeed * dt) % 40f
             }
-            GameState.PLAYING -> { b.update(dt); groundOffset = (groundOffset + pipeSpeed * dt) % 40f; updatePipes(dt); checkCollisions() }
-            GameState.GAME_OVER -> { if (b.y + b.radius < screenHeight - groundHeight) b.updateDead(dt) }
+            GameState.PLAYING -> {
+                b.update(dt)
+                groundOffset = (groundOffset + pipeSpeed * dt) % 40f
+                updatePipes(dt); checkCollisions()
+            }
+            GameState.GAME_OVER -> {
+                if (b.y + b.radius < screenHeight - groundHeight) b.updateDead(dt)
+            }
         }
         if (flashAlpha > 0) flashAlpha = (flashAlpha - 20).coerceAtLeast(0)
     }
@@ -170,7 +243,6 @@ class GameView(context: Context) : SurfaceView(context),
         val gap   = screenHeight * 0.24f
         val move  = pipeSpeed * dt
 
-        // Geser semua pipa
         val it = pipes.iterator()
         while (it.hasNext()) {
             val pipe = it.next()
@@ -182,13 +254,9 @@ class GameView(context: Context) : SurfaceView(context),
             if (pipe.x + pipe.width < -60f) it.remove()
         }
 
-        // Geser posisi spawn berikutnya
         nextPipeX -= move
-
-        // Spawn pipa baru jika sudah waktunya
         if (nextPipeX <= screenWidth) {
-            val minH = 120f
-            val maxH = (screenHeight - groundHeight) - gap - minH
+            val minH = 120f; val maxH = (screenHeight - groundHeight) - gap - minH
             pipes.add(Pipe(screenWidth + pipeW, minH + Random.nextFloat() * (maxH - minH), gap, screenHeight - groundHeight, pipeW))
             nextPipeX = screenWidth + pipeW + pipeSpawnDist
         }
@@ -206,6 +274,9 @@ class GameView(context: Context) : SurfaceView(context),
         flashAlpha = 220; soundManager.playHit(); soundManager.playDie()
     }
 
+    // =========================================================
+    // Draw
+    // =========================================================
     private fun drawFrame() {
         if (!holder.surface.isValid) return
         val canvas: Canvas = holder.lockCanvas() ?: return
@@ -261,14 +332,27 @@ class GameView(context: Context) : SurfaceView(context),
         canvas.drawText("$score", cx, y, scoreTextPaint)
     }
 
+    // ---- Language toggle button — muncul di READY & GAME OVER ----
+    private fun drawLangButton(canvas: Canvas) {
+        val btnW = screenWidth * 0.42f; val btnH = 58f
+        val bx   = screenWidth - btnW - 24f
+        val by   = 60f
+        langBtnRect.set(bx, by, bx + btnW, by + btnH)
+        canvas.drawRoundRect(langBtnRect, 12f, 12f, langBtnPaint)
+        canvas.drawRoundRect(langBtnRect, 12f, 12f, cardBorderPaint)
+        btnTextPaint.textSize = screenWidth * 0.038f
+        canvas.drawText(Lang.langBtn, langBtnRect.centerX(), by + 38f, btnTextPaint)
+    }
+
     private fun drawReadyUI(canvas: Canvas) {
         val cx = screenWidth * 0.5f; val ty = screenHeight * 0.22f
-        titlePaint.textSize = screenWidth * 0.09f; subPaint.textSize = screenWidth * 0.05f
-        canvas.drawText("FLAPPY BIRD", cx, ty, titlePaint)
-        canvas.drawText("TAP TO START", cx, ty + 70f, subPaint)
-        canvas.drawText("Best: $bestScore", cx, ty + 130f, subPaint)
+        titlePaint.textSize = screenWidth * 0.09f
+        subPaint.textSize   = screenWidth * 0.05f
+        canvas.drawText(Lang.appTitle,   cx, ty,         titlePaint)
+        canvas.drawText(Lang.tapToStart, cx, ty + 70f,   subPaint)
+        canvas.drawText("${Lang.best}: $bestScore", cx, ty + 130f, subPaint)
 
-        // Tombol "How to Play?"
+        // Tombol How to Play
         val btnW = screenWidth * 0.6f; val btnH = 70f
         val btnTop = screenHeight * 0.55f
         howToPlayBtnRect.set(cx - btnW/2f, btnTop, cx + btnW/2f, btnTop + btnH)
@@ -276,102 +360,91 @@ class GameView(context: Context) : SurfaceView(context),
         canvas.drawRoundRect(howToPlayBtnRect, 14f, 14f, htpBtnPaint)
         canvas.drawRoundRect(howToPlayBtnRect, 14f, 14f, cardBorderPaint)
         btnTextPaint.textSize = screenWidth * 0.055f
-        canvas.drawText("❓ How to Play", cx, btnTop + 46f, btnTextPaint)
+        canvas.drawText(Lang.howToPlay, cx, btnTop + 46f, btnTextPaint)
+
+        drawLangButton(canvas)
     }
 
     private fun drawHowToPlayUI(canvas: Canvas) {
         val cx = screenWidth * 0.5f
+        val H  = screenHeight
 
-        // Overlay gelap
-        canvas.drawRect(0f, 0f, screenWidth, screenHeight, overlayPaint)
+        canvas.drawRect(0f, 0f, screenWidth, H, overlayPaint)
 
-        // Card
-        val cw = screenWidth * 0.88f; val ch = screenHeight * 0.68f
-        val cy = screenHeight * 0.46f
-        htpCardRect.set(cx - cw/2f, cy - ch/2f, cx + cw/2f, cy + ch/2f)
+        // Kartu dihitung agar pas dengan isi (tanpa ruang kosong besar)
+        val cardTop  = H * 0.18f
+        val headH    = H * 0.10f
+        val rowH     = H * 0.068f
+        val lineGap  = H * 0.021f
+        val btnH     = H * 0.042f
+        val afterRows = cardTop + headH + 3f * rowH + lineGap + lineGap
+        val btnTop    = afterRows + H * 0.028f
+        val cardBottom = btnTop + btnH + H * 0.030f
+
+        val cw = screenWidth * 0.88f
+        htpCardRect.set(cx - cw/2f, cardTop, cx + cw/2f, cardBottom)
         canvas.drawRoundRect(htpCardRect, 28f, 28f, htpCardPaint)
         canvas.drawRoundRect(htpCardRect, 28f, 28f, cardBorderPaint)
 
         // Judul
-        htpTitlePaint.textSize = screenWidth * 0.08f
-        canvas.drawText("HOW TO PLAY", cx, htpCardRect.top + 80f, htpTitlePaint)
-
-        // Garis pemisah
-        val lx1 = htpCardRect.left + 40f; val lx2 = htpCardRect.right - 40f
-        canvas.drawLine(lx1, htpCardRect.top + 100f, lx2, htpCardRect.top + 100f, dividerPaint)
+        htpTitlePaint.textSize = screenWidth * 0.072f
+        canvas.drawText(Lang.htpTitle, cx, cardTop + H * 0.055f, htpTitlePaint)
+        canvas.drawLine(htpCardRect.left + 40f, cardTop + H * 0.073f,
+                        htpCardRect.right - 40f, cardTop + H * 0.073f, dividerPaint)
 
         // Item panduan
-        htpTextPaint.textSize = screenWidth * 0.042f
+        htpTextPaint.textSize = screenWidth * 0.040f
         val iconSize = 32f
-        val textX = htpCardRect.left + 90f
-        val iconX = htpCardRect.left + 52f
-        val lineH = screenHeight * 0.085f
-        var rowY = htpCardRect.top + 160f
+        val iconX    = htpCardRect.left + 56f
+        val textX    = htpCardRect.left + 94f
+        var rowY     = cardTop + headH + lineGap
 
-        // 1. Tap to flap
-        drawHtpIcon(canvas, iconX, rowY - iconSize * 0.4f, iconSize, "tap")
-        canvas.drawText("Tap the screen to", textX, rowY, htpTextPaint)
-        canvas.drawText("make the bird flap", textX, rowY + 44f, htpTextPaint)
-        rowY += lineH + 44f
-
-        // 2. Avoid pipes
-        drawHtpIcon(canvas, iconX, rowY - iconSize * 0.4f, iconSize, "pipe")
-        canvas.drawText("Avoid the green", textX, rowY, htpTextPaint)
-        canvas.drawText("pipes — don't crash!", textX, rowY + 44f, htpTextPaint)
-        rowY += lineH + 44f
-
-        // 3. Score
-        drawHtpIcon(canvas, iconX, rowY - iconSize * 0.4f, iconSize, "star")
-        canvas.drawText("Pass through pipes", textX, rowY, htpTextPaint)
-        canvas.drawText("to earn points", textX, rowY + 44f, htpTextPaint)
-        rowY += lineH + 44f
-
-        // 4. Medal
-        drawHtpIcon(canvas, iconX, rowY - iconSize * 0.4f, iconSize, "medal")
-        canvas.drawText("Score 5+ to earn", textX, rowY, htpTextPaint)
-        canvas.drawText("Bronze, Silver, Gold!", textX, rowY + 44f, htpTextPaint)
+        listOf(
+            Pair("tap",   Lang.htp1),
+            Pair("pipe",  Lang.htp2),
+            Pair("star",  Lang.htp3),
+            Pair("medal", Lang.htp4)
+        ).forEach { (icon, text) ->
+            drawHtpIcon(canvas, iconX, rowY - iconSize * 0.35f, iconSize, icon)
+            canvas.drawText(text.first,  textX, rowY,          htpTextPaint)
+            canvas.drawText(text.second, textX, rowY + lineGap + 4f, htpTextPaint)
+            rowY += rowH
+        }
 
         // Tombol PLAY
-        val btnW = cw * 0.6f; val btnTop = htpCardRect.bottom - 110f
-        htpBtnRect.set(cx - btnW/2f, btnTop, cx + btnW/2f, btnTop + 72f)
+        val btnW = cw * 0.62f
+        htpBtnRect.set(cx - btnW/2f, btnTop, cx + btnW/2f, btnTop + btnH)
         htpStartBtnRect.set(htpBtnRect)
         htpBtnPaint.color = Color.rgb(235, 110, 45)
         canvas.drawRoundRect(htpBtnRect, 14f, 14f, htpBtnPaint)
         canvas.drawRoundRect(htpBtnRect, 14f, 14f, cardBorderPaint)
-        btnTextPaint.textSize = screenWidth * 0.065f
-        canvas.drawText("LET'S PLAY!", cx, btnTop + 50f, btnTextPaint)
+        btnTextPaint.textSize = screenWidth * 0.058f
+        canvas.drawText(Lang.letsPlay, cx, btnTop + btnH * 0.70f, btnTextPaint)
     }
 
     private fun drawHtpIcon(canvas: Canvas, cx: Float, cy: Float, size: Float, type: String) {
         when (type) {
             "tap" -> {
-                // Lingkaran jari
                 htpIconPaint.color = Color.rgb(235, 110, 45)
                 canvas.drawCircle(cx, cy + size * 0.5f, size * 0.55f, htpIconPaint)
                 htpIconPaint.color = Color.WHITE
                 canvas.drawCircle(cx, cy + size * 0.5f, size * 0.3f, htpIconPaint)
             }
             "pipe" -> {
-                // Mini pipa
                 val pw = size * 0.7f
                 htpGreenPaint.color = Color.rgb(100, 180, 40)
-                canvas.drawRect(cx - pw/2f, cy - size, cx + pw/2f, cy, htpGreenPaint)
-                canvas.drawRect(cx - pw/2f - 6f, cy - size * 0.3f, cx + pw/2f + 6f, cy, htpGreenPaint)
-                canvas.drawRect(cx - pw/2f, cy + size * 0.4f, cx + pw/2f, cy + size * 1.5f, htpGreenPaint)
-                canvas.drawRect(cx - pw/2f - 6f, cy + size * 0.4f, cx + pw/2f + 6f, cy + size * 0.8f, htpGreenPaint)
+                canvas.drawRect(cx-pw/2f, cy-size, cx+pw/2f, cy, htpGreenPaint)
+                canvas.drawRect(cx-pw/2f-6f, cy-size*0.3f, cx+pw/2f+6f, cy, htpGreenPaint)
+                canvas.drawRect(cx-pw/2f, cy+size*0.4f, cx+pw/2f, cy+size*1.5f, htpGreenPaint)
+                canvas.drawRect(cx-pw/2f-6f, cy+size*0.4f, cx+pw/2f+6f, cy+size*0.8f, htpGreenPaint)
             }
             "star" -> {
-                // Bintang sederhana (lingkaran kuning + teks skor)
                 htpIconPaint.color = Color.rgb(255, 200, 0)
                 canvas.drawCircle(cx, cy + size * 0.3f, size * 0.6f, htpIconPaint)
-                htpIconPaint.color = Color.WHITE
-                val sp = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    color = Color.WHITE; textAlign = Paint.Align.CENTER
-                    textSize = size * 0.7f; isFakeBoldText = true }
-                canvas.drawText("+1", cx, cy + size * 0.65f, sp)
+                htpIconTextPaint.textSize = size * 0.7f
+                canvas.drawText("+1", cx, cy + size * 0.65f, htpIconTextPaint)
             }
             "medal" -> {
-                // Medal emas
                 htpIconPaint.color = Color.rgb(255, 215, 0)
                 canvas.drawCircle(cx, cy + size * 0.4f, size * 0.6f, htpIconPaint)
                 htpIconPaint.color = Color.rgb(200, 160, 0)
@@ -381,44 +454,76 @@ class GameView(context: Context) : SurfaceView(context),
     }
 
     private fun drawGameOverUI(canvas: Canvas) {
-        val cx = screenWidth*0.5f; val cy = screenHeight*0.42f
-        val cw = screenWidth*0.82f; val ch = screenHeight*0.32f
-        cardRect.set(cx-cw/2f, cy-ch/2f, cx+cw/2f, cy+ch/2f)
-        titlePaint.textSize = screenWidth*0.11f
-        canvas.drawText("GAME OVER", cx, cardRect.top-35f, titlePaint)
+        val H  = screenHeight
+        val cx = screenWidth * 0.5f
+        val cw = screenWidth * 0.82f
+        val ch = H * 0.215f
+        val cy = H * 0.42f
+        cardRect.set(cx - cw/2f, cy - ch/2f, cx + cw/2f, cy + ch/2f)
+
+        titlePaint.textSize = screenWidth * 0.11f
+        canvas.drawText(Lang.gameOver, cx, cardRect.top - 35f, titlePaint)
         canvas.drawRoundRect(cardRect, 24f, 24f, cardPaint)
         canvas.drawRoundRect(cardRect, 24f, 24f, cardBorderPaint)
-        val lx = cardRect.left+45f; val rx = cardRect.right-45f
-        labelPaint.textSize = 34f; numPaint.textSize = 50f
-        canvas.drawText("SCORE", lx, cardRect.top+80f, labelPaint)
-        canvas.drawText("$score", rx, cardRect.top+85f, numPaint)
-        canvas.drawLine(lx, cardRect.top+115f, rx, cardRect.top+115f, dividerPaint)
-        canvas.drawText("BEST", lx, cardRect.top+175f, labelPaint)
-        canvas.drawText("$bestScore", rx, cardRect.top+180f, numPaint)
-        drawMedal(canvas, cardRect.left+100f, cardRect.top+125f)
-        val bw = cw*0.65f; val bt = cardRect.bottom+40f
-        btnRect.set(cx-bw/2f, bt, cx+bw/2f, bt+80f); restartBtnRect.set(btnRect)
-        btnTextPaint.textSize = screenWidth*0.075f
+
+        // Medali di kiri, teks di kanan
+        val medalCx = cardRect.left + screenWidth * 0.085f
+        val medalCy = cardRect.centerY()
+        drawMedal(canvas, medalCx, medalCy)
+
+        val lx = cardRect.left + screenWidth * 0.165f
+        val rx = cardRect.right - screenWidth * 0.055f
+        labelPaint.textSize = screenWidth * 0.038f
+        numPaint.textSize   = screenWidth * 0.052f
+
+        val row1 = cardRect.top + H * 0.062f
+        val row2 = cardRect.top + H * 0.163f
+        canvas.drawText(Lang.score,     lx, row1, labelPaint)
+        canvas.drawText("$score",       rx, row1 + 4f, numPaint)
+        canvas.drawLine(lx, cardRect.top + H * 0.105f, rx, cardRect.top + H * 0.105f, dividerPaint)
+        canvas.drawText(Lang.bestLabel, lx, row2, labelPaint)
+        canvas.drawText("$bestScore",   rx, row2 + 4f, numPaint)
+
+        val bw = cw * 0.65f
+        val bt = cardRect.bottom + H * 0.018f
+        btnRect.set(cx - bw/2f, bt, cx + bw/2f, bt + H * 0.042f)
+        restartBtnRect.set(btnRect)
+        btnTextPaint.textSize = screenWidth * 0.068f
         canvas.drawRoundRect(btnRect, 16f, 16f, btnPaint)
         canvas.drawRoundRect(btnRect, 16f, 16f, cardBorderPaint)
-        canvas.drawText("PLAY AGAIN", cx, bt+54f, btnTextPaint)
+        canvas.drawText(Lang.playAgain, cx, bt + H * 0.030f, btnTextPaint)
+
+        drawLangButton(canvas)
     }
 
     private fun drawMedal(canvas: Canvas, cx: Float, cy: Float) {
-        medalPaint.color = when {
+        val color = when {
             score >= 30 -> Color.rgb(229,228,226)
             score >= 20 -> Color.rgb(255,215,0)
             score >= 10 -> Color.rgb(192,192,192)
             score >= 5  -> Color.rgb(205,127,50)
             else        -> return
         }
-        canvas.drawCircle(cx, cy, 34f, medalPaint)
-        canvas.drawCircle(cx, cy, 34f, medalBorder)
-        canvas.drawCircle(cx, cy, 24f, medalBorder)
+        val r = screenWidth * 0.062f
+        medalPaint.color = color
+        canvas.drawCircle(cx, cy, r, medalPaint)
+        canvas.drawCircle(cx, cy, r, medalBorder)
+        canvas.drawCircle(cx, cy, r * 0.7f, medalBorder)
     }
 
+    // =========================================================
+    // Touch
+    // =========================================================
     override fun onTouchEvent(e: MotionEvent): Boolean {
         if (e.action == MotionEvent.ACTION_DOWN) {
+            // Cek tombol bahasa dulu (muncul di READY & GAME_OVER)
+            if ((gameState == GameState.READY || gameState == GameState.GAME_OVER)
+                && langBtnRect.contains(e.x, e.y)) {
+                Lang.isIndonesian = !Lang.isIndonesian
+                prefs.edit().putBoolean("lang_id", Lang.isIndonesian).apply()
+                return true
+            }
+
             when (gameState) {
                 GameState.READY -> {
                     if (howToPlayBtnRect.contains(e.x, e.y)) {
@@ -428,12 +533,11 @@ class GameView(context: Context) : SurfaceView(context),
                     }
                 }
                 GameState.HOW_TO_PLAY -> {
-                    if (htpStartBtnRect.contains(e.x, e.y)) {
-                        gameState = GameState.PLAYING; bird?.jump(); soundManager.playFlap()
-                    }
-                    // Tap di luar card → kembali ke READY
-                    else if (!htpCardRect.contains(e.x, e.y)) {
-                        gameState = GameState.READY
+                    when {
+                        htpStartBtnRect.contains(e.x, e.y) -> {
+                            gameState = GameState.PLAYING; bird?.jump(); soundManager.playFlap()
+                        }
+                        !htpCardRect.contains(e.x, e.y) -> gameState = GameState.READY
                     }
                 }
                 GameState.PLAYING -> { bird?.jump(); soundManager.playFlap() }
